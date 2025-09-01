@@ -1,0 +1,224 @@
+version: '3.8'
+
+services:
+  # etcd cluster for Standby Patroni consensus
+  etcd1-standby:
+    image: quay.io/coreos/etcd:v3.5.9
+    hostname: etcd1-standby
+    container_name: postgres-standby-etcd1
+    command:
+      - /usr/local/bin/etcd
+      - --data-dir=/etcd-data
+      - --name=etcd1-standby
+      - --initial-advertise-peer-urls=http://etcd1-standby:2380
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --advertise-client-urls=http://etcd1-standby:2379
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --initial-cluster=etcd1-standby=http://etcd1-standby:2380,etcd2-standby=http://etcd2-standby:2380,etcd3-standby=http://etcd3-standby:2380
+      - --initial-cluster-state=new
+      - --heartbeat-interval=1000
+      - --election-timeout=5000
+    networks:
+      - postgres-standby-network
+    volumes:
+      - etcd1_standby_data:/etcd-data
+    ports:
+      - "12379:2379"
+      - "12380:2380"
+
+  etcd2-standby:
+    image: quay.io/coreos/etcd:v3.5.9
+    hostname: etcd2-standby
+    container_name: postgres-standby-etcd2
+    command:
+      - /usr/local/bin/etcd
+      - --data-dir=/etcd-data
+      - --name=etcd2-standby
+      - --initial-advertise-peer-urls=http://etcd2-standby:2380
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --advertise-client-urls=http://etcd2-standby:2379
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --initial-cluster=etcd1-standby=http://etcd1-standby:2380,etcd2-standby=http://etcd2-standby:2380,etcd3-standby=http://etcd3-standby:2380
+      - --initial-cluster-state=new
+      - --heartbeat-interval=1000
+      - --election-timeout=5000
+    networks:
+      - postgres-standby-network
+    volumes:
+      - etcd2_standby_data:/etcd-data
+    ports:
+      - "12381:2379"
+      - "12382:2380"
+
+  etcd3-standby:
+    image: quay.io/coreos/etcd:v3.5.9
+    hostname: etcd3-standby
+    container_name: postgres-standby-etcd3
+    command:
+      - /usr/local/bin/etcd
+      - --data-dir=/etcd-data
+      - --name=etcd3-standby
+      - --initial-advertise-peer-urls=http://etcd3-standby:2380
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --advertise-client-urls=http://etcd3-standby:2379
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --initial-cluster=etcd1-standby=http://etcd1-standby:2380,etcd2-standby=http://etcd2-standby:2380,etcd3-standby=http://etcd3-standby:2380
+      - --initial-cluster-state=new
+      - --heartbeat-interval=1000
+      - --election-timeout=5000
+    networks:
+      - postgres-standby-network
+    volumes:
+      - etcd3_standby_data:/etcd-data
+    ports:
+      - "12383:2379"
+      - "12384:2380"
+
+  # PostgreSQL standby nodes with Patroni
+  postgres1-standby:
+    image: patroni/patroni:3.2.0
+    hostname: postgres1-standby
+    container_name: postgres-standby-node1
+    environment:
+      PATRONI_NAME: postgres1-standby
+      PATRONI_POSTGRESQL_DATA_DIR: /home/postgres/pgdata/pgroot/data
+      PATRONI_POSTGRESQL_PGPASS: /tmp/pgpass
+      PATRONI_POSTGRESQL_LISTEN: 0.0.0.0:5432
+      PATRONI_RESTAPI_LISTEN: 0.0.0.0:8008
+      PATRONI_RESTAPI_CONNECT_ADDRESS: postgres1-standby:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: postgres1-standby:5432
+      PATRONI_ETCD3_HOSTS: etcd1-standby:2379,etcd2-standby:2379,etcd3-standby:2379
+      PATRONI_SCOPE: postgres-standby-cluster
+      PATRONI_POSTGRESQL_USERS: 'admin:admin123,replicator:repl123'
+      PATRONI_SUPERUSER_USERNAME: postgres
+      PATRONI_SUPERUSER_PASSWORD: postgres123
+      PATRONI_REPLICATION_USERNAME: replicator
+      PATRONI_REPLICATION_PASSWORD: repl123
+      # Cross-cluster replication settings
+      PRIMARY_CLUSTER_HOST: host.docker.internal
+      PRIMARY_CLUSTER_PORT: 5000
+      PRIMARY_CLUSTER_USER: replicator
+      PRIMARY_CLUSTER_PASSWORD: repl123
+    volumes:
+      - postgres1_standby_data:/home/postgres/pgdata
+      - ./patroni-standby-config.yml:/opt/app/patroni.yml
+    networks:
+      - postgres-standby-network
+    depends_on:
+      - etcd1-standby
+      - etcd2-standby
+      - etcd3-standby
+    ports:
+      - "15432:5432"
+      - "18008:8008"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  postgres2-standby:
+    image: patroni/patroni:3.2.0
+    hostname: postgres2-standby
+    container_name: postgres-standby-node2
+    environment:
+      PATRONI_NAME: postgres2-standby
+      PATRONI_POSTGRESQL_DATA_DIR: /home/postgres/pgdata/pgroot/data
+      PATRONI_POSTGRESQL_PGPASS: /tmp/pgpass
+      PATRONI_POSTGRESQL_LISTEN: 0.0.0.0:5432
+      PATRONI_RESTAPI_LISTEN: 0.0.0.0:8008
+      PATRONI_RESTAPI_CONNECT_ADDRESS: postgres2-standby:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: postgres2-standby:5432
+      PATRONI_ETCD3_HOSTS: etcd1-standby:2379,etcd2-standby:2379,etcd3-standby:2379
+      PATRONI_SCOPE: postgres-standby-cluster
+      PATRONI_POSTGRESQL_USERS: 'admin:admin123,replicator:repl123'
+      PATRONI_SUPERUSER_USERNAME: postgres
+      PATRONI_SUPERUSER_PASSWORD: postgres123
+      PATRONI_REPLICATION_USERNAME: replicator
+      PATRONI_REPLICATION_PASSWORD: repl123
+      # Cross-cluster replication settings
+      PRIMARY_CLUSTER_HOST: host.docker.internal
+      PRIMARY_CLUSTER_PORT: 5000
+      PRIMARY_CLUSTER_USER: replicator
+      PRIMARY_CLUSTER_PASSWORD: repl123
+    volumes:
+      - postgres2_standby_data:/home/postgres/pgdata
+      - ./patroni-standby-config.yml:/opt/app/patroni.yml
+    networks:
+      - postgres-standby-network
+    depends_on:
+      - etcd1-standby
+      - etcd2-standby
+      - etcd3-standby
+    ports:
+      - "15433:5432"
+      - "18009:8008"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  postgres3-standby:
+    image: patroni/patroni:3.2.0
+    hostname: postgres3-standby
+    container_name: postgres-standby-node3
+    environment:
+      PATRONI_NAME: postgres3-standby
+      PATRONI_POSTGRESQL_DATA_DIR: /home/postgres/pgdata/pgroot/data
+      PATRONI_POSTGRESQL_PGPASS: /tmp/pgpass
+      PATRONI_POSTGRESQL_LISTEN: 0.0.0.0:5432
+      PATRONI_RESTAPI_LISTEN: 0.0.0.0:8008
+      PATRONI_RESTAPI_CONNECT_ADDRESS: postgres3-standby:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: postgres3-standby:5432
+      PATRONI_ETCD3_HOSTS: etcd1-standby:2379,etcd2-standby:2379,etcd3-standby:2379
+      PATRONI_SCOPE: postgres-standby-cluster
+      PATRONI_POSTGRESQL_USERS: 'admin:admin123,replicator:repl123'
+      PATRONI_SUPERUSER_USERNAME: postgres
+      PATRONI_SUPERUSER_PASSWORD: postgres123
+      PATRONI_REPLICATION_USERNAME: replicator
+      PATRONI_REPLICATION_PASSWORD: repl123
+      # Cross-cluster replication settings
+      PRIMARY_CLUSTER_HOST: host.docker.internal
+      PRIMARY_CLUSTER_PORT: 5000
+      PRIMARY_CLUSTER_USER: replicator
+      PRIMARY_CLUSTER_PASSWORD: repl123
+    volumes:
+      - postgres3_standby_data:/home/postgres/pgdata
+      - ./patroni-standby-config.yml:/opt/app/patroni.yml
+    networks:
+      - postgres-standby-network
+    depends_on:
+      - etcd1-standby
+      - etcd2-standby
+      - etcd3-standby
+    ports:
+      - "15434:5432"
+      - "18010:8008"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  # HAProxy for standby cluster load balancing
+  haproxy-standby:
+    image: haproxy:2.8
+    hostname: haproxy-standby
+    container_name: postgres-standby-proxy
+    volumes:
+      - ./haproxy-standby.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    networks:
+      - postgres-standby-network
+    ports:
+      - "15000:5000"  # Primary (write) connection
+      - "15001:5001"  # Replica (read) connections
+      - "15002:5002"  # Read-only (all) connections
+      - "17000:7000"  # HAProxy stats
+    depends_on:
+      - postgres1-standby
+      - postgres2-standby
+      - postgres3-standby
+
+volumes:
+  etcd1_standby_data:
+  etcd2_standby_data:
+  etcd3_standby_data:
+  postgres1_standby_data:
+  postgres2_standby_data:
+  postgres3_standby_data:
+
+networks:
+  postgres-standby-network:
+    driver: bridge

@@ -1,0 +1,120 @@
+scope: postgres-standby-cluster
+name: ${PATRONI_NAME}
+
+restapi:
+  listen: ${PATRONI_RESTAPI_LISTEN}
+  connect_address: ${PATRONI_RESTAPI_CONNECT_ADDRESS}
+
+etcd3:
+  hosts: ${PATRONI_ETCD3_HOSTS}
+
+bootstrap:
+  method: pg_basebackup
+  pg_basebackup:
+    host: ${PRIMARY_CLUSTER_HOST}
+    port: ${PRIMARY_CLUSTER_PORT}
+    username: ${PRIMARY_CLUSTER_USER}
+    password: ${PRIMARY_CLUSTER_PASSWORD}
+    waldir: /home/postgres/pgdata/pgroot/pg_wal
+    
+  dcs:
+    ttl: 30
+    loop_wait: 10
+    retry_timeout: 30
+    maximum_lag_on_failover: 1048576
+    master_start_timeout: 300
+    synchronous_mode: false
+    standby_cluster:
+      host: ${PRIMARY_CLUSTER_HOST}
+      port: ${PRIMARY_CLUSTER_PORT}
+      primary_slot_name: standby_cluster_slot
+      create_replica_methods:
+        - pg_basebackup
+      pg_basebackup:
+        username: ${PRIMARY_CLUSTER_USER}
+        password: ${PRIMARY_CLUSTER_PASSWORD}
+    postgresql:
+      use_pg_rewind: true
+      use_slots: true
+      parameters:
+        max_connections: 100
+        shared_preload_libraries: pg_stat_statements
+        logging_collector: 'on'
+        log_destination: 'stderr'
+        log_directory: 'pg_log'
+        log_filename: 'postgresql-%Y-%m-%d_%H%M%S.log'
+        log_rotation_age: 1d
+        log_rotation_size: 100MB
+        log_min_duration_statement: 1000
+        log_line_prefix: '%t [%p]: [%l-1] user=%u,db=%d,app=%a,client=%h '
+        log_checkpoints: 'on'
+        log_connections: 'on'
+        log_disconnections: 'on'
+        log_lock_waits: 'on'
+        log_temp_files: 0
+        log_autovacuum_min_duration: 0
+        hot_standby: 'on'
+        wal_level: 'replica'
+        max_wal_senders: 10
+        max_replication_slots: 10
+        wal_log_hints: 'on'
+        wal_compression: 'on'
+        shared_buffers: 256MB
+        effective_cache_size: 1GB
+        maintenance_work_mem: 64MB
+        checkpoint_completion_target: 0.9
+        wal_buffers: 16MB
+        default_statistics_target: 100
+        random_page_cost: 1.1
+        effective_io_concurrency: 200
+        work_mem: 4MB
+        min_wal_size: 1GB
+        max_wal_size: 4GB
+        # Standby-specific settings
+        primary_conninfo: 'host=${PRIMARY_CLUSTER_HOST} port=${PRIMARY_CLUSTER_PORT} user=${PRIMARY_CLUSTER_USER} password=${PRIMARY_CLUSTER_PASSWORD} application_name=standby_cluster'
+        recovery_target_timeline: 'latest'
+
+  initdb:
+    - encoding: UTF8
+    - data-checksums
+
+  pg_hba:
+    - host replication replicator 127.0.0.1/32 md5
+    - host replication replicator 0.0.0.0/0 md5
+    - host all all 0.0.0.0/0 md5
+    - local all postgres peer
+    - local all all peer
+    - host all all 127.0.0.1/32 md5
+    - host all all ::1/128 md5
+
+  users:
+    admin:
+      password: admin123
+      options:
+        - createrole
+        - createdb
+
+postgresql:
+  listen: ${PATRONI_POSTGRESQL_LISTEN}
+  connect_address: ${PATRONI_POSTGRESQL_CONNECT_ADDRESS}
+  data_dir: ${PATRONI_POSTGRESQL_DATA_DIR}
+  pgpass: ${PATRONI_POSTGRESQL_PGPASS}
+  authentication:
+    replication:
+      username: ${PATRONI_REPLICATION_USERNAME}
+      password: ${PATRONI_REPLICATION_PASSWORD}
+    superuser:
+      username: ${PATRONI_SUPERUSER_USERNAME}
+      password: ${PATRONI_SUPERUSER_PASSWORD}
+  parameters:
+    unix_socket_directories: '/tmp'
+    # Additional standby parameters
+    primary_conninfo: 'host=${PRIMARY_CLUSTER_HOST} port=${PRIMARY_CLUSTER_PORT} user=${PRIMARY_CLUSTER_USER} password=${PRIMARY_CLUSTER_PASSWORD} application_name=${PATRONI_NAME}'
+    recovery_target_timeline: 'latest'
+
+tags:
+  nofailover: false
+  noloadbalance: false
+  clonefrom: false
+  nosync: false
+  standby_cluster: true
